@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm --version)",
+      "Bash(npx --version)",
+      "Bash(wat2wasm --version)",
+      "Bash(node -e *)",
+      "Bash(npm install *)",
+      "Bash(node -c \"C:\\\\Users\\\\Cavin Akbar\\\\Downloads\\\\KMIPN\\\\public\\\\assets\\\\js\\\\nystagmus.js\")",
+      "Bash(node -c \"C:\\\\Users\\\\Cavin Akbar\\\\Downloads\\\\KMIPN\\\\public\\\\assets\\\\js\\\\app.js\")",
+      "Bash(node -c \"C:\\\\Users\\\\Cavin Akbar\\\\Downloads\\\\KMIPN\\\\public\\\\assets\\\\js\\\\scope.js\")",
+      "Bash(node -c \"C:\\\\Users\\\\Cavin Akbar\\\\Downloads\\\\KMIPN\\\\public\\\\assets\\\\js\\\\wasm-host.js\")",
+      "Bash(curl -s http://localhost:3000/)",
+      "Bash(grep -oP \"\\\\\\\\\\\\$\\\\\\('#[^']+'\\\\\\)\" \"C:/Users/Cavin Akbar/Downloads/KMIPN/public/assets/js/app.js\")",
+      "Bash(grep -oE \"\\\\\\\\$\\\\\\('#[^']+'\\\\\\)\" \"C:/Users/Cavin Akbar/Downloads/KMIPN/public/assets/js/app.js\")",
+      "Bash(grep -o \"\\\\\\\\\\\\$\\('#[^']*'\\)\" \"C:/Users/Cavin Akbar/Downloads/KMIPN/public/assets/js/app.js\")"
+    ]
+  }
+}

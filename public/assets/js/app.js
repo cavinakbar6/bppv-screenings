@@ -1,20 +1,35 @@
 /**
  * app.js — Main BPPV screening controller.
  *
- * REAL-TIME application. All data from webcam.
- * Features: voice guidance, real-time results, automated protocol.
+ * Architecture:
+ *   MediaPipe Face Mesh + Iris → Eye Tracker → Signal Processing Pipeline
+ *   Cannon.js Physics Engine → Three.js 3D Visualization
+ *   Chart.js → Real-time nystagmus frequency visualization
+ *   Dix-Hallpike Protocol FSM → Voice Guide (Indonesian)
+ *
+ * All data from webcam. 100% client-side.
  */
 
-import { initPhysics, stepPhysics, resetPhysics, getOtolithX, getCanal, getCanalSPV, getTime } from './wasm-host.js';
-import * as FaceDetector from './face-detector.js';
-import * as OpticalFlow from './optical-flow.js';
-import { initScene, updateScene, destroyScene } from './scene.js';
-import { Scope } from './scope.js';
-import {
-  EMA, CircularBuffer,
-  BeatClassifier, SignalPipeline
-} from './signal-processor.js';
-import * as VoiceGuide from './voice-guide.js';
+// ─── CV Pipeline (MediaPipe) ───
+import * as MediaPipeDetector from './cv/mediapipe-detector.js';
+import * as EyeTracker from './cv/eye-tracker.js';
+import { initBridge, beginFrame, endFrame, getContext as getOverlayCtx, getDimensions as getOverlayDims, trackTiming, getStats as getBridgeStats } from './cv/canvas-bridge.js';
+
+// ─── Physics (Cannon.js) ───
+import { initPhysics, stepPhysics, resetPhysics, getOtolithX, getCanal, getCanalSPV, getTime, getPhysicsState } from './physics/vestibular-physics.js';
+import { initScene, updateScene, destroyScene, getScene } from './physics/scene-3d.js';
+import { VisualStimulus, StimulusType } from './physics/visual-stimulus.js';
+
+// ─── DSP ───
+import { EMA, CircularBuffer, BeatClassifier, SignalPipeline, SimpleFFT } from './dsp/signal-processor.js';
+import { NystagmusDetector } from './dsp/nystagmus-detector.js';
+
+// ─── UI ───
+import { Scope } from './ui/scope.js';
+import { initCharts, pushVelocity, pushFrequencySpectrum, pushSPV, clearCharts, destroyCharts } from './ui/nystagmus-chart.js';
+
+// ─── Voice ───
+import * as VoiceGuide from './voice/voice-guide.js';
 
 // ─── State ───
 const $ = (s) => document.querySelector(s);
@@ -41,14 +56,18 @@ let _videoEl = null;
 let _stream = null;
 let _hasCamera = false;
 
-// Processing
-let _procCanvas = null, _procCtx = null;
-let _overlayCanvas = null, _overlayCtx = null;
+// Processing (overlay canvas managed by canvas-bridge.js)
 let _pipelineH = null, _pipelineV = null;
 let _beatClassH = null;
 let _velSmoothH = null, _velSmoothV = null;
-const PROC_W = 320;
-const PROC_H = 240;
+let _nystagmusDetector = null;  // Step 3: zero-dataset nystagmus algorithm
+
+// MediaPipe
+let _mediapipeReady = false;
+
+// Visual Stimulus
+let _visualStimulus = null;
+let _activeStimulus = null; // current stimulus clinical data
 
 // Metrics
 let _metrics = {
@@ -58,6 +77,9 @@ let _metrics = {
   faceDetected: false, confidence: 0,
   headRoll: 0, headPitch: 0, headYaw: 0,
   beatCount: 0, fps: 0, timestamp: 0,
+  // Step 3: Nystagmus algorithm metrics
+  riskPercent: 0, riskLevel: 'normal', nystagmusDetected: false,
+  bandPower: 0, powerRatio: 0, zeroCrossingRate: 0,
 };
 
 let _spvHistory = new CircularBuffer(300);
@@ -151,19 +173,47 @@ async function init() {
     setTimeout(() => _autoStart(), 100);
   }
 
-  // Physics
-  toast('Menginisialisasi physics engine…', 'info');
+  // ── Physics (Cannon.js) ──
+  toast('Menginisialisasi Cannon.js physics engine…', 'info');
   try { await initPhysics(); toast('Physics engine siap ✓', 'success'); }
   catch (e) { toast('Physics error: ' + e.message, 'error'); }
 
-  // 3D Scene
+  // ── 3D Scene (Three.js) ──
   const sceneEl = $('#scene-container');
   if (sceneEl) {
     try { initScene(sceneEl); toast('Scene 3D siap ✓', 'success'); }
     catch (e) { console.error('Scene error:', e); }
   }
 
-  // Oscilloscopes
+  // ── Visual Stimulus (vestibular provocation) ──
+  try {
+    const threeScene = getScene();
+    if (threeScene) {
+      _visualStimulus = new VisualStimulus(threeScene);
+      toast('Visual stimulus engine siap ✓', 'success');
+    }
+  } catch (e) { console.error('Stimulus error:', e); }
+
+  // ── MediaPipe Face Mesh ──
+  toast('Menginisialisasi MediaPipe Face Mesh…', 'info');
+  try {
+    _mediapipeReady = await MediaPipeDetector.init({ delegate: 'GPU' });
+    if (_mediapipeReady) {
+      toast('MediaPipe Face Mesh siap ✓', 'success');
+      $('#val-mode').textContent = 'MediaPipe';
+    } else {
+      toast('MediaPipe gagal — menggunakan fallback', 'error');
+      $('#val-mode').textContent = 'Fallback';
+    }
+  } catch (e) {
+    console.error('MediaPipe error:', e);
+    toast('MediaPipe error: ' + e.message, 'error');
+  }
+
+  // ── Eye Tracker ──
+  EyeTracker.init();
+
+  // ── Oscilloscopes ──
   try {
     if ($('#scope-lateral'))  _scopLat  = new Scope($('#scope-lateral'),  { color: '#74b9ff', label: 'Lateral',  unit: '°/s' });
     if ($('#scope-anterior')) _scopAnt  = new Scope($('#scope-anterior'), { color: '#fd79a8', label: 'Anterior', unit: '°/s' });
@@ -172,15 +222,28 @@ async function init() {
     toast('Oscilloscope siap ✓', 'success');
   } catch (e) { console.error('Scope error:', e); }
 
-  // Processing canvases
-  _procCanvas = document.createElement('canvas');
-  _procCanvas.width = PROC_W;
-  _procCanvas.height = PROC_H;
-  _procCtx = _procCanvas.getContext('2d', { willReadFrequently: true });
-  _overlayCanvas = $('#webcam-overlay-canvas');
-  if (_overlayCanvas) _overlayCtx = _overlayCanvas.getContext('2d');
+  // ── Chart.js Visualizations ──
+  try {
+    initCharts({
+      velocity: 'chart-velocity',
+      frequency: 'chart-frequency',
+      spv: 'chart-spv',
+    });
+    toast('Chart.js siap ✓', 'success');
+  } catch (e) { console.error('Chart error:', e); }
 
-  // Signal processing
+  // ── Canvas Bridge (transparent overlay on top of video) ──
+  // Manages: HiDPI size sync, DPR scaling, clear-to-transparent,
+  // pointer-events passthrough, frame timing tracking.
+  // The overlay canvas sits at z-index:1 above the <video> (z-index:0).
+  // Three.js has its OWN canvas in #scene-container (separate WebGL context).
+  initBridge({
+    overlayCanvasId: 'webcam-overlay-canvas',
+    videoId: 'webcam-video',
+    containerId: 'webcam-wrapper',
+  });
+
+  // ── Signal processing ──
   const sampleRate = 30;
   _pipelineH = new SignalPipeline(sampleRate);
   _pipelineV = new SignalPipeline(sampleRate);
@@ -188,20 +251,40 @@ async function init() {
   _velSmoothH = new EMA(0.4);
   _velSmoothV = new EMA(0.4);
 
-  // Face detector + optical flow
-  FaceDetector.init();
-  OpticalFlow.init(PROC_W, PROC_H);
+  // ── Nystagmus Detector (Step 3: zero-dataset algorithm) ──
+  // Processes raw pupil (x,y) → velocity → bandpass(2-5Hz) → FFT → risk score
+  _nystagmusDetector = new NystagmusDetector(sampleRate);
 
-  // Start webcam
+  // ── Start webcam ──
   await _startWebcam();
 
-  // Buttons
+  // ── Buttons ──
   $('#btn-start')?.addEventListener('click', startTest);
   $('#btn-manual')?.addEventListener('click', startManual);
   $('#btn-reset')?.addEventListener('click', resetTest);
   $('#btn-export')?.addEventListener('click', exportReport);
 
-  // Sliders
+  // ── Visual Stimulus Buttons ──
+  document.querySelectorAll('[data-stimulus]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const type = btn.dataset.stimulus;
+      if (_visualStimulus) {
+        _visualStimulus.start(type, { intensity: 1.0, direction: 1 });
+        _updateStimulusUI(type);
+        toast('Stimulus aktif: ' + btn.textContent.trim(), 'info');
+      }
+    });
+  });
+  $('#stim-stop')?.addEventListener('click', () => {
+    if (_visualStimulus) {
+      _visualStimulus.stop();
+      _activeStimulus = null;
+      _updateStimulusUI(null);
+      toast('Stimulus dihentikan', 'info');
+    }
+  });
+
+  // ── Sliders ──
   const sliderRoll = $('#slider-roll');
   const sliderPitch = $('#slider-pitch');
   if (sliderRoll) sliderRoll.addEventListener('input', () => {
@@ -215,11 +298,11 @@ async function init() {
     if (_manual) _headAy = v;
   });
 
-  // Start render loop
+  // ── Start render loop ──
   _lastTime = performance.now();
   _fpsTime = performance.now();
   _initDone = true;
-  toast('Sistem siap — memulai deteksi…', 'info');
+  toast('Sistem siap — memulai deteksi MediaPipe…', 'info');
   VoiceGuide.speak('Sistem skrining BPPV siap. Tekan tombol mulai skrining untuk memulai.');
   _loop();
 }
@@ -239,7 +322,6 @@ async function _startWebcam() {
     await _videoEl.play();
     _hasCamera = true;
     $('#cam-status').innerHTML = '<span class="status-dot active"></span> Kamera Aktif';
-    $('#val-mode').textContent = 'Real-time';
     toast('Kamera aktif ✓ Posisikan wajah Anda di tengah kamera', 'success');
     VoiceGuide.speak('Kamera aktif. Posisikan wajah dan dada Anda di tengah kamera dengan pencahayaan yang cukup.');
   } catch (e) {
@@ -263,7 +345,6 @@ function _autoStart() {
 // ═══════════════════════════════════════════════════
 function startTest() {
   if (_running) return;
-  // Cancel any existing loop to prevent double-loops
   if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
 
   resetPhysics();
@@ -271,6 +352,9 @@ function startTest() {
   _beatClassH.reset();
   _velSmoothH.reset(); _velSmoothV.reset();
   _spvHistory.clear();
+  clearCharts();
+  EyeTracker.reset();
+  _nystagmusDetector.reset();
   _running = true; _manual = false;
   _protocolStep = 0; _phaseTimer = 0;
   _beatCount = 0; _maxSPV = 0;
@@ -280,7 +364,6 @@ function startTest() {
   $('#btn-start') && ($('#btn-start').disabled = true);
   $('#btn-export') && ($('#btn-export').disabled = true);
 
-  // Show results panel
   const rp = $('#results-panel');
   if (rp) rp.classList.remove('hidden');
 
@@ -289,7 +372,6 @@ function startTest() {
   updateStepChips(); updateDiagnosis();
   _updateResultsPanel();
 
-  // Restart the render loop
   _lastTime = performance.now();
   _loop();
 }
@@ -315,12 +397,15 @@ function resetTest() {
   _beatCount = 0; _maxSPV = 0;
   _lastStepSpoken = -1;
 
-  // Cancel the animation loop to prevent CPU leak, restart it after reset
   if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
 
   resetPhysics();
   _pipelineH.reset(); _pipelineV.reset();
   _spvHistory.clear();
+  clearCharts();
+  EyeTracker.reset();
+  _nystagmusDetector.reset();
+  if (_visualStimulus) { _visualStimulus.stop(); _activeStimulus = null; _updateStimulusUI(null); }
   const sr = $('#slider-roll'), sp = $('#slider-pitch');
   if (sr) { sr.value = 0; $('#val-roll').textContent = '0.00'; }
   if (sp) { sp.value = 0; $('#val-pitch').textContent = '0.00'; }
@@ -330,7 +415,6 @@ function resetTest() {
   $('#btn-export') && ($('#btn-export').disabled = true);
   $('#progress-fill') && ($('#progress-fill').style.width = '0%');
 
-  // Hide results panel
   const rp = $('#results-panel');
   if (rp) rp.classList.add('hidden');
 
@@ -339,25 +423,27 @@ function resetTest() {
   toast('Reset ✓', 'info');
   VoiceGuide.stop();
 
-  // Restart the render loop (detection continues even when protocol is stopped)
   _lastTime = performance.now();
   _loop();
 }
 
 // ═══════════════════════════════════════════════════
-// Main Loop — optimized for performance
+// Main Loop
 // ═══════════════════════════════════════════════════
 let _detectionFrameCount = 0;
-const DETECTION_INTERVAL = 3; // only run detection every 3 frames
+const DETECTION_INTERVAL = 2;
 let _lastDetection = null;
 let _scopeFrameCount = 0;
-const SCOPE_INTERVAL = 2; // only draw scopes every 2 frames
+const SCOPE_INTERVAL = 2;
+let _chartFrameCount = 0;
+const CHART_INTERVAL = 4; // update charts every 4 frames
 
 function _loop() {
   _rafId = requestAnimationFrame(_loop);
 
   try {
-    const now = performance.now();
+    const frameStart = performance.now();
+    const now = frameStart;
     const dt = Math.min((now - _lastTime) / 1000, 0.05);
     _lastTime = now;
 
@@ -369,93 +455,113 @@ function _loop() {
       $('#fps-pill') && ($('#fps-pill').textContent = 'FPS: ' + _fps);
     }
 
-    // ── DETECTION PIPELINE (not every frame — skip for performance) ──
+    // ── MEDIAPIPE DETECTION PIPELINE ──
     _detectionFrameCount++;
     if (_hasCamera && _videoEl && _videoEl.readyState >= 2 && _detectionFrameCount >= DETECTION_INTERVAL) {
       _detectionFrameCount = 0;
 
-      // Only draw to proc canvas when we actually need detection
-      _procCtx.drawImage(_videoEl, 0, 0, PROC_W, PROC_H);
-      const frameData = _procCtx.getImageData(0, 0, PROC_W, PROC_H);
-      const detection = FaceDetector.detect(_videoEl, PROC_W, PROC_H);
+      let detection = null;
+      if (_mediapipeReady) {
+        const detStart = performance.now();
+        detection = MediaPipeDetector.detect(_videoEl, 640, 480);
+        trackTiming('detection', performance.now() - detStart);
+      }
 
       if (detection && detection.confidence > 0.1) {
-        // Validate face size — should be 15-55% of frame width (head+chest view)
-        const faceWidthRatio = detection.face.w / PROC_W;
-        if (faceWidthRatio < 0.15 || faceWidthRatio > 0.55) {
-          // Face too small (full body) or too large (too close)
-          _lastDetection = null;
-          _metrics.faceDetected = false;
-          _clearOverlay();
-          _drawPositionGuide(faceWidthRatio < 0.15 ? 'closer' : 'farther');
-          return;
-        }
-
         _lastDetection = detection;
         _metrics.faceDetected = true;
         _metrics.confidence = detection.confidence;
         _metrics.pupilX = detection.pupil.x;
         _metrics.pupilY = detection.pupil.y;
 
-        // Head pose
-        const faceCX = detection.face.x + detection.face.w / 2;
-        const faceCY = detection.face.y + detection.face.h / 2;
-        _metrics.headRoll = Math.atan2(detection.rightEye.y - detection.leftEye.y, detection.rightEye.x - detection.leftEye.x) * (180 / Math.PI);
-        _metrics.headPitch = ((faceCY - PROC_H / 2) / (PROC_H / 2)) * 5;
-        _metrics.headYaw = ((faceCX - PROC_W / 2) / (PROC_W / 2)) * 5;
+        // Head pose from MediaPipe
+        _metrics.headRoll = detection.pose.roll;
+        _metrics.headPitch = detection.pose.pitch;
+        _metrics.headYaw = detection.pose.yaw;
 
-        // Optical flow — use face bounding box
-        const faceROI = detection.face;
-        if (faceROI.w > 10 && faceROI.h > 10) {
-          const flow = OpticalFlow.compute(frameData, faceROI, PROC_W, PROC_H);
-          // Convert pixel velocity to degrees/second
-          // Low gain: 0.05 * fps — avoids false positives from noise
-          let rawVelH = flow.velX * 0.05 * (_fps || 30);
-          let rawVelV = flow.velY * 0.05 * (_fps || 30);
+        // Eye tracking → velocity
+        const eyeMetrics = EyeTracker.processDetection(detection);
 
-          // Guard against NaN/Infinity — clamp to realistic range
-          if (!isFinite(rawVelH)) rawVelH = 0;
-          if (!isFinite(rawVelV)) rawVelV = 0;
-          rawVelH = Math.max(-50, Math.min(50, rawVelH));
-          rawVelV = Math.max(-50, Math.min(50, rawVelV));
+        // Smooth velocity
+        let rawVelH = eyeMetrics.velX;
+        let rawVelV = eyeMetrics.velY;
 
-          _metrics.velH = _velSmoothH.process(rawVelH);
-          _metrics.velV = _velSmoothV.process(rawVelV);
+        if (!isFinite(rawVelH)) rawVelH = 0;
+        if (!isFinite(rawVelV)) rawVelV = 0;
+        rawVelH = Math.max(-50, Math.min(50, rawVelH));
+        rawVelV = Math.max(-50, Math.min(50, rawVelV));
 
-          // Final guard on smoothed values
-          if (!isFinite(_metrics.velH)) _metrics.velH = 0;
-          if (!isFinite(_metrics.velV)) _metrics.velV = 0;
+        _metrics.velH = _velSmoothH.process(rawVelH);
+        _metrics.velV = _velSmoothV.process(rawVelV);
 
-          // Signal processing
-          const timestamp = now / 1000;
-          const resultH = _pipelineH.process(_metrics.velH, timestamp);
-          const resultV = _pipelineV.process(_metrics.velV, timestamp);
+        if (!isFinite(_metrics.velH)) _metrics.velH = 0;
+        if (!isFinite(_metrics.velV)) _metrics.velV = 0;
 
-          // Guard SPV values
-          const spvH = isFinite(resultH.spv) ? Math.min(resultH.spv, 100) : 0;
-          const spvV = isFinite(resultV.spv) ? Math.min(resultV.spv, 100) : 0;
+        // Signal processing
+        const timestamp = now / 1000;
+        const resultH = _pipelineH.process(_metrics.velH, timestamp);
+        const resultV = _pipelineV.process(_metrics.velV, timestamp);
 
-          _metrics.spvH = spvH;
-          _metrics.spvV = spvV;
-          _metrics.spv = Math.max(spvH, spvV);
-          _spvHistory.push(_metrics.spv);
-          _metrics.frequency = isFinite(resultH.frequency) ? Math.min(resultH.frequency, 20) : 0;
+        const spvH = isFinite(resultH.spv) ? Math.min(resultH.spv, 100) : 0;
+        const spvV = isFinite(resultV.spv) ? Math.min(resultV.spv, 100) : 0;
 
-          const total = spvH + spvV;
-          _metrics.direction = total > 0.1 ? (spvH / total > 0.7 ? 'horizontal' : spvH / total < 0.3 ? 'vertical' : 'rotary') : 'none';
-          _metrics.severity = _metrics.spv >= 10 ? 'severe' : _metrics.spv >= 5 ? 'moderate' : _metrics.spv >= 2 ? 'mild' : 'none';
-          _metrics.isNystagmus = _metrics.spv >= 2 && _metrics.frequency >= 0.3;
+        _metrics.spvH = spvH;
+        _metrics.spvV = spvV;
+        _metrics.spv = Math.max(spvH, spvV);
+        _spvHistory.push(_metrics.spv);
+        _metrics.frequency = isFinite(resultH.frequency) ? Math.min(resultH.frequency, 20) : 0;
 
-          const beat = _beatClassH.process(_metrics.velH, timestamp);
-          if (beat) _beatCount++;
-          _metrics.beatCount = _beatCount;
-          _metrics.timestamp = timestamp;
+        const total = spvH + spvV;
+        _metrics.direction = total > 0.1 ? (spvH / total > 0.7 ? 'horizontal' : spvH / total < 0.3 ? 'vertical' : 'rotary') : 'none';
+        _metrics.severity = _metrics.spv >= 10 ? 'severe' : _metrics.spv >= 5 ? 'moderate' : _metrics.spv >= 2 ? 'mild' : 'none';
+        _metrics.isNystagmus = _metrics.spv >= 2 && _metrics.frequency >= 0.3;
 
-          if (_running && (_protocolStep === 1 || _protocolStep === 3)) {
-            _maxSPV = Math.max(_maxSPV, _metrics.spv);
+        const beat = _beatClassH.process(_metrics.velH, timestamp);
+        if (beat) _beatCount++;
+        _metrics.beatCount = _beatCount;
+        _metrics.timestamp = timestamp;
+
+        // ── STEP 3: Nystagmus Detection Algorithm (Zero-Dataset) ──
+        // Processes raw pupil (x,y) → velocity → bandpass(2-5Hz) → FFT → BPPV risk
+        const nystResult = _nystagmusDetector.processPupil(
+          detection.pupil.x,
+          detection.pupil.y,
+          timestamp,
+          {
+            faceWidth: detection.face?.w || 320,
+            isBlinking: eyeMetrics.isBlinking,
+            confidence: detection.confidence,
+          }
+        );
+
+        // Update metrics with nystagmus detector output
+        _metrics.riskPercent = nystResult.riskPercent;
+        _metrics.riskLevel = nystResult.riskLevel;
+        _metrics.nystagmusDetected = nystResult.detected;
+        _metrics.bandPower = nystResult.bandPower;
+        _metrics.powerRatio = nystResult.powerRatio;
+        _metrics.zeroCrossingRate = nystResult.zeroCrossingRate;
+
+        if (_running && (_protocolStep === 1 || _protocolStep === 3)) {
+          _maxSPV = Math.max(_maxSPV, _metrics.spv);
+        }
+
+        // Draw MediaPipe overlay
+        _drawMediaPipeOverlay(detection);
+
+        // Push to charts (throttled)
+        _chartFrameCount++;
+        if (_chartFrameCount >= CHART_INTERVAL) {
+          _chartFrameCount = 0;
+          pushVelocity(_metrics.velH, _metrics.velV);
+          pushSPV(_metrics.spv);
+
+          // FFT frequency spectrum from nystagmus detector (Step 3)
+          const spectrum = _nystagmusDetector.getSpectrum();
+          if (spectrum.frequencies.length > 5) {
+            pushFrequencySpectrum(spectrum.frequencies, spectrum.magnitudes);
           }
         }
-        _drawDetectionOverlay(detection);
       } else {
         _lastDetection = null;
         _metrics.faceDetected = false;
@@ -463,8 +569,7 @@ function _loop() {
         _clearOverlay();
       }
     } else if (_lastDetection) {
-      // Reuse last detection for overlay between detection frames
-      _drawDetectionOverlay(_lastDetection);
+      _drawMediaPipeOverlay(_lastDetection);
     }
 
     // ── PROTOCOL STATE MACHINE ──
@@ -480,13 +585,11 @@ function _loop() {
       $('#val-roll') && ($('#val-roll').textContent = _headAx.toFixed(2));
       $('#val-pitch') && ($('#val-pitch').textContent = _headAy.toFixed(2));
 
-      // Voice guidance for each step
       if (_protocolStep !== _lastStepSpoken) {
         _lastStepSpoken = _protocolStep;
         if (step.voice) VoiceGuide.speakStep(step.voice);
       }
 
-      // Update results panel in real-time
       _updateResultsPanel();
 
       if (step.duration > 0 && _phaseTimer >= step.duration) {
@@ -503,11 +606,7 @@ function _loop() {
           $('#btn-start') && ($('#btn-start').disabled = false);
           $('#btn-export') && ($('#btn-export').disabled = false);
           toast('Skrining selesai!', 'success');
-
-          // Show final results
           _showFinalResults();
-
-          // Read results aloud (after a short delay)
           setTimeout(() => VoiceGuide.speakResult(_diagnosis), 1000);
         }
       }
@@ -519,176 +618,71 @@ function _loop() {
       stepPhysics(_headAx, _headAy, dt);
     }
 
-    // ── UPDATE PHYSICS (always — lightweight) ──
-    const canals = [getCanal(0), getCanal(1), getCanal(2)];
-    const canalSPV = [getCanalSPV(0), getCanalSPV(1), getCanalSPV(2)];
-    const otoX = getOtolithX();
+    // ── UPDATE PHYSICS STATE ──
+    const physState = getPhysicsState();
 
-    // Oscilloscopes (not every frame — skip for performance)
+    // Oscilloscopes (throttled)
     _scopeFrameCount++;
     if (_scopeFrameCount >= SCOPE_INTERVAL) {
       _scopeFrameCount = 0;
-      if (_scopLat)  { _scopLat.push(canalSPV[0]); _scopLat.draw(); }
-      if (_scopAnt)  { _scopAnt.push(canalSPV[1]); _scopAnt.draw(); }
-      if (_scopPost) { _scopPost.push(canalSPV[2]); _scopPost.draw(); }
+      if (_scopLat)  { _scopLat.push(physState.canalSPV[0]); _scopLat.draw(); }
+      if (_scopAnt)  { _scopAnt.push(physState.canalSPV[1]); _scopAnt.draw(); }
+      if (_scopPost) { _scopPost.push(physState.canalSPV[2]); _scopPost.draw(); }
       if (_scopSPV)  { _scopSPV.push(_metrics.velH || 0); _scopSPV.draw(); }
     }
 
-    // 3D Scene (lightweight — Three.js handles its own frame rate)
-    updateScene({ otolithX: otoX, canals, headAx: _headAx, headAy: _headAy });
+    // 3D Scene
+    updateScene({
+      otolithX: physState.otolithX,
+      otolithY: physState.otolithY,
+      canals: physState.canals,
+      headAx: _headAx,
+      headAy: _headAy,
+    });
 
-    // Metrics (lightweight DOM updates)
+    // Visual Stimulus (vestibular provocation)
+    if (_visualStimulus && _visualStimulus.isActive()) {
+      _activeStimulus = _visualStimulus.update(dt);
+    }
+
+    // Metrics DOM updates
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('val-risk', (_metrics.riskPercent || 0) + '%');
     set('val-spv', (_metrics.spv || 0).toFixed(2));
     set('val-freq', (_metrics.frequency || 0).toFixed(1));
     set('val-conf', ((_metrics.confidence || 0) * 100).toFixed(0) + '%');
-    set('val-oto', otoX.toFixed(4));
-    set('val-time', getTime().toFixed(1));
-    set('val-lateral', canalSPV[0].toFixed(2));
-    set('val-anterior', canalSPV[1].toFixed(2));
-    set('val-posterior', canalSPV[2].toFixed(2));
+    set('val-oto', physState.otolithX.toFixed(4));
+    set('val-time', physState.time.toFixed(1));
+    set('val-lateral', physState.canalSPV[0].toFixed(2));
+    set('val-anterior', physState.canalSPV[1].toFixed(2));
+    set('val-posterior', physState.canalSPV[2].toFixed(2));
     set('val-spv-scope', (_metrics.velH || 0).toFixed(2));
     set('beat-pill', 'Beat: ' + _metrics.beatCount);
 
     updateDiagnosis();
 
+    // ── FRAME TIMING ──
+    trackTiming('total', performance.now() - frameStart);
+
   } catch (e) { console.error('Loop error:', e); }
 }
 
 // ═══════════════════════════════════════════════════
-// Results Panel
+// MediaPipe Overlay Drawing (via Canvas Bridge)
 // ═══════════════════════════════════════════════════
-function _updateResultsPanel() {
-  // Real-time metrics
-  setTxt('rt-spv', (_metrics.spv || 0).toFixed(2));
-  setTxt('rt-freq', (_metrics.frequency || 0).toFixed(1));
-  setTxt('rt-direction', _metrics.direction);
-  setTxt('rt-severity', _metrics.severity);
-  setTxt('rt-beats', _metrics.beatCount);
+function _drawMediaPipeOverlay(detection) {
+  const oc = getOverlayCtx();
+  if (!oc) return;
 
-  // Severity badge color
-  const sevEl = document.getElementById('rt-severity');
-  if (sevEl) {
-    sevEl.className = 'result-value severity-' + _metrics.severity;
-  }
+  // Bridge handles: size sync, DPR scaling, clear-to-transparent
+  beginFrame();
 
-  // Right results
-  setTxt('res-right-spv', _results.right.spv.toFixed(2));
-  setTxt('res-right-freq', _results.right.freq.toFixed(1));
-  setTxt('res-right-beats', _results.right.beats);
+  // Get CSS-pixel dimensions from bridge (already DPR-scaled internally)
+  const { width: w, height: h } = getOverlayDims();
+  if (w < 10 || h < 10) return;
 
-  // Left results
-  setTxt('res-left-spv', _results.left.spv.toFixed(2));
-  setTxt('res-left-freq', _results.left.freq.toFixed(1));
-  setTxt('res-left-beats', _results.left.beats);
-
-  // Diagnosis
-  const diagEl = document.getElementById('res-diagnosis');
-  if (diagEl) {
-    const labels = { testing: 'Sedang berjalan…', normal: 'Normal — BPPV Negatif', warning: 'Nystagmus Ringan', positive: 'BPPV Positif' };
-    diagEl.textContent = labels[_diagnosis] || '';
-    diagEl.className = 'result-diagnosis diag-' + _diagnosis;
-  }
-
-  // Nystagmus indicator
-  const nystEl = document.getElementById('rt-nystagmus');
-  if (nystEl) {
-    nystEl.textContent = _metrics.isNystagmus ? 'TERDETEKSI' : 'Tidak Terdeteksi';
-    nystEl.className = 'result-value ' + (_metrics.isNystagmus ? 'nyst-active' : 'nyst-none');
-  }
-}
-
-function setTxt(id, v) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = v;
-}
-
-// ═══════════════════════════════════════════════════
-// Final Results Display
-// ═══════════════════════════════════════════════════
-function _showFinalResults() {
-  // Update results panel with final data
-  _updateResultsPanel();
-
-  // Scroll to results panel
-  const rp = $('#results-panel');
-  if (rp) {
-    rp.classList.remove('hidden');
-    rp.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-    // Add a "completed" visual state
-    rp.style.border = '2px solid var(--c-primary)';
-    rp.style.boxShadow = '0 0 20px rgba(15,118,110,.15)';
-  }
-
-  // Update diagnosis banner to final state
-  const banner = $('#diagnosis-banner');
-  if (banner) {
-    const labels = {
-      normal:   '✅ Hasil: Normal — Tidak terdeteksi BPPV',
-      warning:  '⚠️ Hasil: Nystagmus ringan — evaluasi lanjutan diperlukan',
-      positive: '🔴 Hasil: BPPV Positif — segera konsultasi dokter THT',
-    };
-    banner.textContent = labels[_diagnosis] || 'Skrining selesai';
-    banner.className = 'diagnosis-banner ' + _diagnosis;
-  }
-
-  // Enable export button
-  $('#btn-export') && ($('#btn-export').disabled = false);
-}
-
-// ═══════════════════════════════════════════════════
-// Overlay Drawing
-// ═══════════════════════════════════════════════════
-function _drawDetectionOverlay(detection) {
-  if (!_overlayCtx || !_overlayCanvas) return;
-  const oc = _overlayCtx;
-  const w = _overlayCanvas.width = _overlayCanvas.parentElement.clientWidth;
-  const h = _overlayCanvas.height = _overlayCanvas.parentElement.clientHeight;
-  const sx = w / PROC_W, sy = h / PROC_H;
-
-  oc.clearRect(0, 0, w, h);
-
-  // Face box
-  const fx = detection.face.x * sx, fy = detection.face.y * sy;
-  const fw = detection.face.w * sx, fh = detection.face.h * sy;
-  oc.strokeStyle = 'rgba(15,118,110,0.4)';
-  oc.lineWidth = 2; oc.setLineDash([6, 3]);
-  oc.strokeRect(fx, fy, fw, fh);
-  oc.setLineDash([]);
-
-  // Eye tracking region (upper 40% of face, center 70%)
-  const erx = fx + fw * 0.15;
-  const ery = fy + fh * 0.15;
-  const erw = fw * 0.70;
-  const erh = fh * 0.35;
-  oc.strokeStyle = 'rgba(37,99,235,0.7)';
-  oc.lineWidth = 2;
-  oc.strokeRect(erx, ery, erw, erh);
-  oc.fillStyle = 'rgba(37,99,235,0.05)';
-  oc.fillRect(erx, ery, erw, erh);
-
-  // Labels
-  oc.font = '600 10px Plus Jakarta Sans, sans-serif';
-  oc.fillStyle = 'rgba(37,99,235,0.9)';
-  oc.fillText('ROI Mata', erx + 2, ery - 4);
-
-  // Pupil centroid
-  const pcx = detection.pupil.x * sx, pcy = detection.pupil.y * sy;
-  oc.fillStyle = 'rgba(220,38,38,0.9)';
-  oc.beginPath(); oc.arc(pcx, pcy, 5, 0, Math.PI * 2); oc.fill();
-  oc.strokeStyle = 'rgba(220,38,38,0.5)'; oc.lineWidth = 1;
-  oc.beginPath(); oc.moveTo(pcx - 10, pcy); oc.lineTo(pcx + 10, pcy);
-  oc.moveTo(pcx, pcy - 10); oc.lineTo(pcx, pcy + 10); oc.stroke();
-
-  // Velocity vector
-  if (Math.abs(_metrics.velH) > 0.3 || Math.abs(_metrics.velV) > 0.3) {
-    oc.strokeStyle = 'rgba(5,150,105,0.9)';
-    oc.lineWidth = 2;
-    oc.beginPath(); oc.moveTo(pcx, pcy);
-    oc.lineTo(pcx + _metrics.velH * 5, pcy + _metrics.velV * 5);
-    oc.stroke();
-  }
+  // Draw MediaPipe landmarks (iris circles, eye contours, face oval)
+  MediaPipeDetector.drawOverlay(oc, detection, w, h);
 
   // SPV bar at bottom
   if (_metrics.spv > 0.1) {
@@ -696,29 +690,30 @@ function _drawDetectionOverlay(detection) {
     oc.fillStyle = _metrics.spv > 10 ? 'rgba(220,38,38,0.8)' : _metrics.spv > 5 ? 'rgba(217,119,6,0.8)' : 'rgba(5,150,105,0.8)';
     oc.fillRect(0, h - barH, barW, barH);
   }
+
+  // Position guide if face not properly sized
+  if (detection.face) {
+    const faceWidthRatio = detection.face.w / w;
+    if (faceWidthRatio < 0.15 || faceWidthRatio > 0.55) {
+      _drawPositionGuide(oc, w, h, faceWidthRatio < 0.15 ? 'closer' : 'farther');
+    }
+  }
+
+  endFrame();
 }
 
 function _clearOverlay() {
-  if (!_overlayCtx || !_overlayCanvas) return;
-  _overlayCtx.clearRect(0, 0, _overlayCanvas.width, _overlayCanvas.height);
+  const oc = getOverlayCtx();
+  if (!oc) return;
+  beginFrame(); // clears to transparent
+  endFrame();
 }
 
-/**
- * Draw positioning guide when face is not properly positioned.
- * @param {string} reason — 'closer' (face too small) or 'farther' (face too large)
- */
-function _drawPositionGuide(reason) {
-  if (!_overlayCtx || !_overlayCanvas) return;
-  const oc = _overlayCtx;
-  const w = _overlayCanvas.width = _overlayCanvas.parentElement.clientWidth;
-  const h = _overlayCanvas.height = _overlayCanvas.parentElement.clientHeight;
-  oc.clearRect(0, 0, w, h);
+function _drawPositionGuide(oc, w, h, reason) {
 
-  // Semi-transparent overlay
   oc.fillStyle = 'rgba(15,23,42,0.3)';
   oc.fillRect(0, 0, w, h);
 
-  // Target oval (where face should be)
   const cx = w / 2, cy = h * 0.4;
   const rx = w * 0.2, ry = h * 0.3;
   oc.strokeStyle = 'rgba(15,118,110,0.7)';
@@ -729,8 +724,6 @@ function _drawPositionGuide(reason) {
   oc.stroke();
   oc.setLineDash([]);
 
-  // Icon and text
-  const icon = reason === 'closer' ? '📷➡️👤' : '📷⬅️👤';
   const msg = reason === 'closer'
     ? 'Posisikan wajah Anda lebih dekat ke kamera'
     : 'Posisikan wajah Anda lebih jauh dari kamera';
@@ -744,12 +737,109 @@ function _drawPositionGuide(reason) {
   oc.fillStyle = 'rgba(255,255,255,0.7)';
   oc.fillText('Kepala & dada terlihat di dalam oval', cx, h * 0.85);
 
-  // Subtitle
-  oc.font = '400 10px Plus Jakarta Sans, sans-serif';
-  oc.fillStyle = 'rgba(255,255,255,0.5)';
-  oc.fillText('Pastikan pencahayaan cukup dan wajah menghadap kamera', cx, h * 0.92);
+  oc.textAlign = 'left';
+}
 
-  oc.textAlign = 'left'; // reset
+// ═══════════════════════════════════════════════════
+// Results Panel
+// ═══════════════════════════════════════════════════
+function _updateResultsPanel() {
+  setTxt('rt-spv', (_metrics.spv || 0).toFixed(2));
+  setTxt('rt-freq', (_metrics.frequency || 0).toFixed(1));
+  setTxt('rt-direction', _metrics.direction);
+  setTxt('rt-severity', _metrics.severity);
+  setTxt('rt-beats', _metrics.beatCount);
+
+  // Step 3: BPPV risk percentage from nystagmus algorithm
+  setTxt('rt-risk', (_metrics.riskPercent || 0) + '%');
+  const riskEl = document.getElementById('rt-risk');
+  if (riskEl) {
+    riskEl.className = 'risk-' + (_metrics.riskLevel || 'normal') + ' text-sm font-extrabold';
+  }
+
+  const sevEl = document.getElementById('rt-severity');
+  if (sevEl) sevEl.className = 'severity-' + _metrics.severity + ' text-sm font-extrabold';
+
+  setTxt('res-right-spv', _results.right.spv.toFixed(2));
+  setTxt('res-right-freq', _results.right.freq.toFixed(1));
+  setTxt('res-right-beats', _results.right.beats);
+
+  setTxt('res-left-spv', _results.left.spv.toFixed(2));
+  setTxt('res-left-freq', _results.left.freq.toFixed(1));
+  setTxt('res-left-beats', _results.left.beats);
+
+  const diagEl = document.getElementById('res-diagnosis');
+  if (diagEl) {
+    const labels = { testing: 'Sedang berjalan…', normal: 'Normal — BPPV Negatif', warning: 'Nystagmus Ringan', positive: 'BPPV Positif' };
+    diagEl.textContent = labels[_diagnosis] || '';
+    diagEl.className = 'result-diagnosis diag-' + _diagnosis;
+  }
+
+  const nystEl = document.getElementById('rt-nystagmus');
+  if (nystEl) {
+    // Use both legacy check and new algorithm
+    const detected = _metrics.nystagmusDetected || _metrics.isNystagmus;
+    nystEl.textContent = detected ? 'TERDETEKSI' : 'Tidak Terdeteksi';
+    nystEl.className = 'result-value ' + (detected ? 'nyst-active text-sm' : 'nyst-none text-sm');
+  }
+}
+
+function setTxt(id, v) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = v;
+}
+
+/**
+ * Update stimulus button UI to reflect active state.
+ */
+function _updateStimulusUI(activeType) {
+  // Highlight active stimulus button
+  document.querySelectorAll('[data-stimulus]').forEach(btn => {
+    btn.classList.toggle('clay-btn--primary', btn.dataset.stimulus === activeType);
+  });
+  // Show/hide stop button
+  const stopBtn = $('#stim-stop');
+  if (stopBtn) stopBtn.style.display = activeType ? 'inline-flex' : 'none';
+  // Update status text
+  const statusEl = $('#stimulus-status');
+  if (statusEl) {
+    const labels = {
+      optokinetic_spiral: 'OKN Spiral — Rotasi 30°/s',
+      pendulum: 'Pendulum — Oscilasi 0.5 Hz',
+      rotating_scene: 'Rotasi Scene — Veksi 20°/s',
+      expanding_dots: 'Dots — Veksi Linear',
+      checkerboard: 'Papan Catur — OKN + Veksi',
+    };
+    statusEl.textContent = activeType ? (labels[activeType] || 'Aktif') : 'Tidak Aktif';
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// Final Results Display
+// ═══════════════════════════════════════════════════
+function _showFinalResults() {
+  _updateResultsPanel();
+
+  const rp = $('#results-panel');
+  if (rp) {
+    rp.classList.remove('hidden');
+    rp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    rp.style.border = '2px solid var(--tw-ring-color, #0f766e)';
+    rp.style.boxShadow = '0 0 20px rgba(15,118,110,.15)';
+  }
+
+  const banner = $('#diagnosis-banner');
+  if (banner) {
+    const labels = {
+      normal:   '✅ Hasil: Normal — Tidak terdeteksi BPPV',
+      warning:  '⚠️ Hasil: Nystagmus ringan — evaluasi lanjutan diperlukan',
+      positive: '🔴 Hasil: BPPV Positif — segera konsultasi dokter THT',
+    };
+    banner.textContent = labels[_diagnosis] || 'Skrining selesai';
+    banner.className = 'diagnosis-banner ' + _diagnosis;
+  }
+
+  $('#btn-export') && ($('#btn-export').disabled = false);
 }
 
 // ═══════════════════════════════════════════════════
@@ -788,8 +878,12 @@ function updateDiagnosis() {
 function classify() {
   const maxSpv = Math.max(_results.right.spv, _results.left.spv);
   const maxFreq = Math.max(_results.right.freq, _results.left.freq);
-  if (maxSpv > 3 && maxFreq > 0.3) return 'positive';
-  if (maxSpv > 1) return 'warning';
+  const riskPercent = _metrics.riskPercent || 0;
+
+  // Combine legacy SPV-based classification with nystagmus algorithm risk
+  // The algorithm's risk score incorporates frequency, SPV, spectral power, and ZCR
+  if (riskPercent >= 70 || (maxSpv > 3 && maxFreq > 0.3)) return 'positive';
+  if (riskPercent >= 15 || maxSpv > 1) return 'warning';
   return 'normal';
 }
 
@@ -803,13 +897,6 @@ function exportReport() {
     warning: 'NYSTAGMUS RINGAN — Evaluasi Lanjutan',
     positive: 'BPPV POSITIF — Rujuk Spesialis THT',
     testing: 'Belum Selesai',
-  };
-
-  const diagColors = {
-    normal: '#059669',
-    warning: '#d97706',
-    positive: '#dc2626',
-    testing: '#94a3b8',
   };
 
   const html = `<!DOCTYPE html>
@@ -842,14 +929,10 @@ function exportReport() {
 <body>
   <div class="header">
     <h1>🏥 Laporan Skrining BPPV</h1>
-    <p>NeuroScreen — Sistem Skrining Vertigo Real-time</p>
+    <p>NeuroScreen — Sistem Skrining Vertigo Real-time (MediaPipe + Cannon.js)</p>
     <p>${dateStr} • ${timeStr}</p>
   </div>
-
-  <div class="diagnosis ${_diagnosis}">
-    ${diagLabels[_diagnosis] || 'Tidak Diketahui'}
-  </div>
-
+  <div class="diagnosis ${_diagnosis}">${diagLabels[_diagnosis] || 'Tidak Diketahui'}</div>
   <div class="section">
     <h2>📊 Hasil Dix-Hallpike</h2>
     <div class="grid">
@@ -867,7 +950,6 @@ function exportReport() {
       </div>
     </div>
   </div>
-
   <div class="section">
     <h2>📈 Metrik Nystagmus</h2>
     <div class="row"><span>SPV Maksimum</span><span>${Math.max(_results.right.spv, _results.left.spv).toFixed(2)} °/s</span></div>
@@ -875,7 +957,6 @@ function exportReport() {
     <div class="row"><span>Arah</span><span>${_metrics.direction}</span></div>
     <div class="row"><span>Keparahan</span><span>${_metrics.severity}</span></div>
   </div>
-
   <div class="section">
     <h2>📋 Interpretasi</h2>
     <p style="line-height:1.7;color:#475569;">
@@ -885,15 +966,14 @@ function exportReport() {
         'Skrining belum selesai.'}
     </p>
   </div>
-
   <div class="footer">
     <p>Laporan ini dihasilkan oleh sistem NeuroScreen — BPPV Vestibular Screening</p>
+    <p>MediaPipe Face Mesh + Cannon.js Physics + DSP Pipeline</p>
     <p>Dokumen ini bukan pengganti diagnosis medis profesional.</p>
   </div>
 </body>
 </html>`;
 
-  // Open in new window for printing
   const printWindow = window.open('', '_blank');
   if (printWindow) {
     printWindow.document.write(html);
@@ -901,7 +981,6 @@ function exportReport() {
     setTimeout(() => printWindow.print(), 500);
   }
 
-  // Also save as HTML file
   const blob = new Blob([html], { type: 'text/html' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

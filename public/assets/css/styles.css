@@ -323,7 +323,7 @@ body {
 }
 
 /* ═══════════════════════════════════════════
-   WEBCAM
+   WEBCAM — Stacking Context for Canvas Bridge
    ═══════════════════════════════════════════ */
 .webcam-wrapper {
   position: relative;
@@ -332,17 +332,29 @@ body {
   background: #0f172a;
   aspect-ratio: 4/3;
   border: 2px solid var(--c-border);
+  /* Explicit stacking context — all children layer within this */
+  isolation: isolate;
 }
-.webcam-wrapper video, .webcam-wrapper canvas {
+/* z=0: Video feed (base layer) */
+.webcam-wrapper video {
   width: 100%; height: 100%; object-fit: cover; display: block;
+  position: relative; z-index: 0;
 }
+/* z=1: MediaPipe overlay canvas (transparent, pointer-events: none)
+   Sits directly on top of the video.  CanvasBridge.beginFrame()
+   clears it to transparent each frame so the video shows through.
+   All MediaPipe landmark drawings, velocity vectors, SPV bars,
+   and position guides are drawn here via Canvas 2D context. */
 .webcam-overlay {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%;
   pointer-events: none;
+  z-index: 1;
 }
+/* z=2: Status UI chrome (floating pills on top of everything) */
 .webcam-status {
   position: absolute; top: var(--sp-sm); left: var(--sp-sm);
   display: flex; gap: var(--sp-xs); flex-wrap: wrap;
+  z-index: 2;
 }
 .status-pill {
   background: rgba(15,23,42,.75);
@@ -366,7 +378,7 @@ body {
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
 
 /* ═══════════════════════════════════════════
-   3D SCENE
+   3D SCENE — Three.js WebGL Canvas
    ═══════════════════════════════════════════ */
 .scene-container {
   position: relative;
@@ -376,6 +388,11 @@ body {
   aspect-ratio: 4/3;
   border: 2px solid var(--c-border);
   cursor: grab;
+  /* Three.js creates its own <canvas> via WebGLRenderer
+     and appends it here.  This canvas is completely independent
+     from the webcam overlay canvas — different DOM subtree,
+     different rendering API (WebGL vs Canvas2D), different
+     requestAnimationFrame loop. */
 }
 .scene-container:active { cursor: grabbing; }
 .scene-container canvas { width: 100%; height: 100%; display: block; }
@@ -705,6 +722,12 @@ input[type="range"]:focus { box-shadow: var(--shadow-focus); border-radius: 3px;
 .result-value.severity-mild { color: var(--c-warning); }
 .result-value.severity-moderate { color: #ea580c; }
 .result-value.severity-severe { color: var(--c-danger); animation: pulse 0.8s infinite; }
+
+/* ── BPPV Risk Level (Step 3: Nystagmus Algorithm) ── */
+.risk-normal   { color: var(--c-success); }
+.risk-mild     { color: var(--c-warning); }
+.risk-moderate { color: #ea580c; }
+.risk-severe   { color: var(--c-danger); animation: pulse 0.8s infinite; }
 
 .results-protocol {
   display: grid;

@@ -3,29 +3,57 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BPPV Screening — Skrining Vertigo Real-time</title>
-  <link rel="stylesheet" href="assets/css/styles.css" />
+  <title>NeuroScreen — Skrining Vertigo BPPV Real-time</title>
+
+  <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230f766e'/><text x='50' y='68' text-anchor='middle' font-size='55' fill='white'>+</text></svg>" />
+
+  <!-- TailwindCSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'], serif: ['DM Serif Display', 'Georgia', 'serif'], mono: ['SF Mono', 'Cascadia Code', 'Consolas', 'monospace'] },
+          colors: { primary: { 50: '#ccfbf1', 100: '#99f6e4', 200: '#5eead4', 300: '#2dd4bf', 400: '#14b8a6', 500: '#0d9488', 600: '#0f766e', 700: '#115e59', 800: '#134e4a', 900: '#042f2e' } },
+        },
+      },
+    }
+  </script>
+
+  <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Serif+Display&display=swap" rel="stylesheet" />
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+  <!-- Three.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- Custom styles (supplement Tailwind) -->
+  <link rel="stylesheet" href="assets/css/styles.css" />
 </head>
-<body>
+<body class="bg-gray-50 text-slate-800 font-sans antialiased">
 
   <!-- ═══════════ TOP NAVIGATION ═══════════ -->
-  <nav class="top-nav">
-    <div class="top-nav__inner">
-      <a href="#" class="top-nav__brand">
-        <div class="top-nav__logo">
-          <span class="material-symbols-rounded" style="font-size:20px;color:#fff;">local_hospital</span>
+  <nav class="sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-6 flex items-center justify-between h-16">
+      <a href="#" class="flex items-center gap-2.5 no-underline">
+        <div class="w-9 h-9 bg-gradient-to-br from-primary-600 to-primary-400 rounded-md flex items-center justify-center">
+          <span class="material-symbols-rounded text-white text-lg">local_hospital</span>
         </div>
-        <div class="top-nav__name">Neuro<span>Screen</span></div>
+        <span class="font-extrabold text-base tracking-tight text-slate-800">Neuro<span class="text-primary-600">Screen</span></span>
       </a>
-      <div class="top-nav__links">
-        <a href="#" class="active">Beranda</a>
-        <a href="#protocol-steps">Protokol</a>
-        <a href="#results-panel">Hasil</a>
-        <a href="#" id="nav-tutorial">Panduan</a>
+      <div class="hidden md:flex items-center gap-1">
+        <a href="#" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-primary-600 bg-primary-50">Beranda</a>
+        <a href="#protocol-steps" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-500 hover:text-primary-600 hover:bg-primary-50 transition-colors">Protokol</a>
+        <a href="#results-panel" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-500 hover:text-primary-600 hover:bg-primary-50 transition-colors">Hasil</a>
+        <a href="#" id="nav-tutorial" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-slate-500 hover:text-primary-600 hover:bg-primary-50 transition-colors">Panduan</a>
       </div>
+      <button class="md:hidden p-2 text-slate-500" id="mobile-menu-btn">
+        <span class="material-symbols-rounded">menu</span>
+      </button>
     </div>
   </nav>
 
@@ -33,91 +61,122 @@
   <div class="tutorial-overlay" id="tutorial-overlay">
     <div class="tutorial-card">
       <div class="tutorial-step" id="tutorial-step-0">
-        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">local_hospital</span></div>
-        <h2>Selamat Datang</h2>
-        <p>Aplikasi ini menggunakan <strong>deteksi real-time</strong> dari webcam untuk menganalisis gerakan mata dan mendeteksi <strong>nystagmus</strong> sebagai skrining <strong>BPPV (Benign Paroxysmal Positional Vertigo)</strong>.</p>
+        <div class="tutorial-icon"><span class="material-symbols-rounded text-primary-600 text-2xl">local_hospital</span></div>
+        <h2 class="font-serif text-2xl font-normal text-slate-800 mb-2">Selamat Datang</h2>
+        <p class="text-sm text-slate-500 leading-relaxed">Aplikasi ini menggunakan <strong class="text-slate-800 font-bold">deteksi real-time MediaPipe</strong> dari webcam untuk menganalisis gerakan mata dan mendeteksi <strong class="text-slate-800 font-bold">nystagmus</strong> sebagai skrining <strong class="text-slate-800 font-bold">BPPV (Benign Paroxysmal Positional Vertigo)</strong>.</p>
       </div>
       <div class="tutorial-step hidden" id="tutorial-step-1">
-        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">videocam</span></div>
-        <h2>Deteksi Real-time</h2>
-        <p>Sistem mendeteksi <strong>wajah dan mata</strong> dari webcam, lalu menghitung <strong>kecepatan gerakan mata</strong> menggunakan optical flow. Semua data berasal dari kamera secara langsung.</p>
+        <div class="tutorial-icon"><span class="material-symbols-rounded text-primary-600 text-2xl">videocam</span></div>
+        <h2 class="font-serif text-2xl font-normal text-slate-800 mb-2">MediaPipe Face Mesh</h2>
+        <p class="text-sm text-slate-500 leading-relaxed">Sistem menggunakan <strong class="text-slate-800 font-bold">MediaPipe Face Mesh</strong> dengan 478 landmark wajah dan <strong class="text-slate-800 font-bold">iris tracking</strong> untuk deteksi pupil sub-piksel. Semua pemrosesan berjalan di browser.</p>
       </div>
       <div class="tutorial-step hidden" id="tutorial-step-2">
-        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">stethoscope</span></div>
-        <h2>Protokol Dix-Hallpike</h2>
-        <p>Protokol standar skrining BPPV:<br/>
-        ① Persiapan → ② Miring Kanan → ③ Duduk → ④ Miring Kiri → ⑤ Hasil<br/><br/>
-        <strong>Panduan suara</strong> akan memandu Anda di setiap langkah.</p>
+        <div class="tutorial-icon"><span class="material-symbols-rounded text-primary-600 text-2xl">stethoscope</span></div>
+        <h2 class="font-serif text-2xl font-normal text-slate-800 mb-2">Protokol Dix-Hallpike</h2>
+        <p class="text-sm text-slate-500 leading-relaxed">Protokol standar skrining BPPV:<br/>① Persiapan → ② Miring Kanan → ③ Duduk → ④ Miring Kiri → ⑤ Hasil<br/><br/><strong class="text-slate-800 font-bold">Panduan suara</strong> akan memandu Anda di setiap langkah.</p>
       </div>
       <div class="tutorial-step hidden" id="tutorial-step-3">
-        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">volume_up</span></div>
-        <h2>Panduan Suara</h2>
-        <p>Aplikasi ini dilengkapi <strong>panduan suara dalam Bahasa Indonesia</strong> yang akan memberitahu Anda kapan harus memiringkan kepala dan memberikan hasil skrining.</p>
+        <div class="tutorial-icon"><span class="material-symbols-rounded text-primary-600 text-2xl">science</span></div>
+        <h2 class="font-serif text-2xl font-normal text-slate-800 mb-2">Physics Engine</h2>
+        <p class="text-sm text-slate-500 leading-relaxed">Lingkungan virtual berbasis <strong class="text-slate-800 font-bold">Cannon.js physics engine</strong> memodelkan sistem vestibular (otolith + 3 kanalis semisirkularis) untuk visualisasi real-time respons tubuh terhadap stimulus.</p>
       </div>
       <div class="tutorial-step hidden" id="tutorial-step-4">
-        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">check_circle</span></div>
-        <h2>Siap Digunakan</h2>
-        <p>Klik <strong>"Mulai Skrining"</strong> untuk menjalankan protokol otomatis. Pastikan kamera menghadap wajah Anda dengan pencahayaan yang cukup.</p>
+        <div class="tutorial-icon"><span class="material-symbols-rounded text-primary-600 text-2xl">check_circle</span></div>
+        <h2 class="font-serif text-2xl font-normal text-slate-800 mb-2">Siap Digunakan</h2>
+        <p class="text-sm text-slate-500 leading-relaxed">Klik <strong class="text-slate-800 font-bold">"Mulai Skrining"</strong> untuk menjalankan protokol otomatis. Pastikan kamera menghadap wajah Anda dengan pencahayaan yang cukup.</p>
       </div>
-      <div class="tutorial-nav">
-        <button class="clay-btn" id="tut-prev" disabled><span class="material-symbols-rounded">arrow_back</span> Sebelumnya</button>
-        <div class="tutorial-dots" id="tut-dots">
+      <div class="flex items-center justify-between mt-6 gap-2">
+        <button class="clay-btn text-xs" id="tut-prev" disabled><span class="material-symbols-rounded text-base">arrow_back</span> Sebelumnya</button>
+        <div class="flex gap-1.5" id="tut-dots">
           <span class="dot active"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
         </div>
-        <button class="clay-btn clay-btn--primary" id="tut-next">Selanjutnya <span class="material-symbols-rounded">arrow_forward</span></button>
+        <button class="clay-btn clay-btn--primary text-xs" id="tut-next">Selanjutnya <span class="material-symbols-rounded text-base">arrow_forward</span></button>
       </div>
     </div>
   </div>
 
   <!-- ═══════════ MAIN APP ═══════════ -->
-  <div class="app-container" id="app-container">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid gap-6" id="app-container">
 
     <!-- ─── Hero ─── -->
-    <header class="hero">
-      <span class="hero-badge">Deteksi Nystagmus Real-time</span>
-      <h1>Skrining Vertigo <em>BPPV</em><br/>via Analisis Gerakan Mata</h1>
-      <p>Platform skrining BPPV berbasis deteksi real-time webcam dengan protokol Dix-Hallpike dan panduan suara Bahasa Indonesia.</p>
-      <div class="hero__actions">
+    <header class="text-center py-10 px-4 bg-gradient-to-b from-primary-50 to-transparent rounded-2xl">
+      <span class="inline-flex items-center gap-1.5 bg-white border border-gray-200 rounded-full px-4 py-1.5 text-xs font-bold text-primary-600 shadow-sm mb-4">
+        <span class="w-1.5 h-1.5 rounded-full bg-primary-400 animate-pulse"></span>
+        Deteksi Nystagmus Real-time via MediaPipe
+      </span>
+      <h1 class="font-serif text-3xl sm:text-4xl md:text-5xl font-normal leading-tight text-slate-800 mb-3">
+        Skrining Vertigo <em class="not-italic text-primary-600">BPPV</em><br/>
+        <span class="text-xl sm:text-2xl text-slate-500 font-sans font-normal">via Analisis Nystagmus Terakselerasi Webcam</span>
+      </h1>
+      <p class="text-base text-slate-500 max-w-xl mx-auto leading-relaxed mb-6">
+        Platform skrining BPPV berbasis <strong>MediaPipe Face Mesh + Iris</strong>, <strong>Cannon.js Physics Engine</strong>, dan <strong>DSP Pipeline</strong> — 100% client-side.
+      </p>
+      <div class="flex gap-2 justify-center flex-wrap">
         <button class="clay-btn clay-btn--primary" id="btn-tutorial"><span class="material-symbols-rounded">play_circle</span> Mulai Panduan</button>
         <button class="clay-btn" id="btn-voice"><span class="material-symbols-rounded">volume_up</span> Suara</button>
       </div>
     </header>
 
-    <!-- ─── Pulse Line Decoration ─── -->
-    <div class="pulse-line"></div>
+    <!-- ─── Tech Stack Badges ─── -->
+    <div class="flex flex-wrap justify-center gap-2">
+      <span class="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-full px-3 py-1 text-xs font-semibold text-slate-600 shadow-sm">
+        <span class="material-symbols-rounded text-sm text-primary-600">psychology</span> MediaPipe Face Mesh
+      </span>
+      <span class="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-full px-3 py-1 text-xs font-semibold text-slate-600 shadow-sm">
+        <span class="material-symbols-rounded text-sm text-primary-600">visibility</span> Iris Tracking
+      </span>
+      <span class="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-full px-3 py-1 text-xs font-semibold text-slate-600 shadow-sm">
+        <span class="material-symbols-rounded text-sm text-primary-600">sports_martial_arts</span> Cannon.js Physics
+      </span>
+      <span class="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-full px-3 py-1 text-xs font-semibold text-slate-600 shadow-sm">
+        <span class="material-symbols-rounded text-sm text-primary-600">ecg</span> DSP Pipeline
+      </span>
+      <span class="inline-flex items-center gap-1 bg-white border border-gray-200 rounded-full px-3 py-1 text-xs font-semibold text-slate-600 shadow-sm">
+        <span class="material-symbols-rounded text-sm text-primary-600">bar_chart</span> Chart.js
+      </span>
+    </div>
 
     <!-- ─── Info Strip ─── -->
-    <div class="info-strip">
-      <div class="info-card">
-        <div class="info-card__icon"><span class="material-symbols-rounded" style="font-size:1.3rem;color:var(--c-primary);">stethoscope</span></div>
-        <div class="info-card__text">
-          <h4>Protokol Standar</h4>
-          <p>Menggunakan Dix-Hallpike, protokol skrining BPPV yang diakui secara medis.</p>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-4 hover:border-primary-400 transition-colors">
+        <div class="w-11 h-11 rounded-lg bg-primary-50 flex items-center justify-center flex-shrink-0">
+          <span class="material-symbols-rounded text-xl text-primary-600">stethoscope</span>
+        </div>
+        <div>
+          <h4 class="text-sm font-bold text-slate-800">Protokol Standar</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">Dix-Hallpike, protokol skrining BPPV yang diakui secara medis.</p>
         </div>
       </div>
-      <div class="info-card">
-        <div class="info-card__icon"><span class="material-symbols-rounded" style="font-size:1.3rem;color:var(--c-primary);">videocam</span></div>
-        <div class="info-card__text">
-          <h4>Deteksi Webcam</h4>
-          <p>Analisis gerakan mata secara real-time tanpa perangkat tambahan.</p>
+      <div class="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-4 hover:border-primary-400 transition-colors">
+        <div class="w-11 h-11 rounded-lg bg-primary-50 flex items-center justify-center flex-shrink-0">
+          <span class="material-symbols-rounded text-xl text-primary-600">psychology</span>
+        </div>
+        <div>
+          <h4 class="text-sm font-bold text-slate-800">MediaPipe AI</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">478 landmark wajah + iris tracking sub-piksel via WebAssembly.</p>
         </div>
       </div>
-      <div class="info-card">
-        <div class="info-card__icon"><span class="material-symbols-rounded" style="font-size:1.3rem;color:var(--c-primary);">monitoring</span></div>
-        <div class="info-card__text">
-          <h4>Hasil Langsung</h4>
-          <p>SPV, frekuensi, dan arah nystagmus ditampilkan secara instan.</p>
+      <div class="bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-4 hover:border-primary-400 transition-colors">
+        <div class="w-11 h-11 rounded-lg bg-primary-50 flex items-center justify-center flex-shrink-0">
+          <span class="material-symbols-rounded text-xl text-primary-600">monitoring</span>
+        </div>
+        <div>
+          <h4 class="text-sm font-bold text-slate-800">Hasil Langsung</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">SPV, frekuensi, dan arah nystagmus ditampilkan secara instan.</p>
         </div>
       </div>
     </div>
 
-    <!-- ─── Main Grid ─── -->
-    <section class="main-grid">
+    <!-- ─── Main Grid: Webcam + 3D Scene ─── -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
       <!-- Webcam Card -->
-      <div class="clay-card">
-        <div class="clay-card__title">
-          <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">visibility</span></span> Deteksi Mata — Webcam Real-time
+      <div class="bg-white border border-gray-200 rounded-xl shadow-sm p-5 hover:shadow-md transition-shadow">
+        <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+          <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+            <span class="material-symbols-rounded text-sm">visibility</span>
+          </span>
+          Deteksi Mata — MediaPipe Face Mesh
         </div>
         <div class="webcam-wrapper" id="webcam-wrapper">
           <video id="webcam-video" autoplay muted playsinline></video>
@@ -131,10 +190,13 @@
       </div>
 
       <!-- 3D Scene Card -->
-      <div class="clay-card">
-        <div class="clay-card__title">
-          <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">hearing</span></span> Model Vestibular 3D
-          <span style="margin-left:auto;font-size:.7rem;color:var(--c-text-mute);font-weight:400;">Klik & drag untuk orientasi</span>
+      <div class="bg-white border border-gray-200 rounded-xl shadow-sm p-5 hover:shadow-md transition-shadow">
+        <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+          <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+            <span class="material-symbols-rounded text-sm">hearing</span>
+          </span>
+          Model Vestibular 3D — Cannon.js Physics
+          <span class="ml-auto text-xs font-normal normal-case tracking-normal text-slate-400">Klik & drag untuk orientasi</span>
         </div>
         <div class="scene-container" id="scene-container"></div>
       </div>
@@ -142,30 +204,36 @@
     </section>
 
     <!-- ─── Head Orientation Control ─── -->
-    <section class="clay-card">
-      <div class="clay-card__title">
-        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">tune</span></span> Orientasi Kepala (Simulasi Fisika)
+    <section class="bg-white border border-gray-200 rounded-xl shadow-sm p-5">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+        <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+          <span class="material-symbols-rounded text-sm">tune</span>
+        </span>
+        Orientasi Kepala (Simulasi Fisika)
       </div>
-      <div class="slider-row">
-        <div class="slider-group">
-          <label>Roll / Miring Kanan-Kiri</label>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <div class="flex flex-col gap-1.5">
+          <label class="text-xs font-bold uppercase tracking-wider text-primary-600">Roll / Miring Kanan-Kiri</label>
           <input type="range" id="slider-roll" min="-3" max="3" step="0.05" value="0" />
-          <span class="slider-val" id="val-roll">0.00</span>
+          <span class="font-mono text-base font-bold text-slate-800 text-center" id="val-roll">0.00</span>
         </div>
-        <div class="slider-group">
-          <label>Pitch / Dongak-Tunduk</label>
+        <div class="flex flex-col gap-1.5">
+          <label class="text-xs font-bold uppercase tracking-wider text-primary-600">Pitch / Dongak-Tunduk</label>
           <input type="range" id="slider-pitch" min="-3" max="3" step="0.05" value="0" />
-          <span class="slider-val" id="val-pitch">0.00</span>
+          <span class="font-mono text-base font-bold text-slate-800 text-center" id="val-pitch">0.00</span>
         </div>
       </div>
     </section>
 
-    <!-- ─── Oscilloscopes ─── -->
-    <section class="clay-card">
-      <div class="clay-card__title">
-        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">ecg</span></span> Sinyal Vestibular Real-time
+    <!-- ─── Oscilloscopes (Vestibular Canals) ─── -->
+    <section class="bg-white border border-gray-200 rounded-xl shadow-sm p-5">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+        <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+          <span class="material-symbols-rounded text-sm">ecg</span>
+        </span>
+        Sinyal Vestibular Real-time
       </div>
-      <div class="scope-row">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="scope-card">
           <div class="scope-card__label">
             <span><span class="scope-dot" style="background:#74b9ff;"></span> Kanalis Lateral</span>
@@ -188,7 +256,7 @@
           <canvas id="scope-posterior" width="400" height="120"></canvas>
         </div>
       </div>
-      <div style="margin-top:var(--sp-md);">
+      <div class="mt-4">
         <div class="scope-card">
           <div class="scope-card__label">
             <span><span class="scope-dot" style="background:#fdcb6e;"></span> Slow-Phase Velocity (SPV) — Nystagmus</span>
@@ -199,8 +267,63 @@
       </div>
     </section>
 
+    <!-- ─── Chart.js Visualizations ─── -->
+    <section class="bg-white border border-gray-200 rounded-xl shadow-sm p-5">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+        <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+          <span class="material-symbols-rounded text-sm">bar_chart</span>
+        </span>
+        Visualisasi Nystagmus — Chart.js
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
+          <h4 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Kecepatan Mata</h4>
+          <div class="h-48"><canvas id="chart-velocity"></canvas></div>
+        </div>
+        <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
+          <h4 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Spektrum Frekuensi (FFT)</h4>
+          <div class="h-48"><canvas id="chart-frequency"></canvas></div>
+        </div>
+        <div class="bg-gray-50 rounded-lg p-3 border border-gray-100">
+          <h4 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">SPV History</h4>
+          <div class="h-48"><canvas id="chart-spv"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Visual Stimulus Controls ─── -->
+    <section class="bg-white border border-gray-200 rounded-xl shadow-sm p-5">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+        <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+          <span class="material-symbols-rounded text-sm">animation</span>
+        </span>
+        Stimulus Visual — Provokasi Vestibular
+        <span class="ml-auto text-xs font-normal normal-case tracking-normal text-slate-400" id="stimulus-status">Tidak Aktif</span>
+      </div>
+      <div class="flex flex-wrap gap-2 justify-center">
+        <button class="clay-btn" id="stim-spiral" data-stimulus="optokinetic_spiral">
+          <span class="material-symbols-rounded">cyclone</span> OKN Spiral
+        </button>
+        <button class="clay-btn" id="stim-pendulum" data-stimulus="pendulum">
+          <span class="material-symbols-rounded">motion_photos_on</span> Pendulum
+        </button>
+        <button class="clay-btn" id="stim-rotate" data-stimulus="rotating_scene">
+          <span class="material-symbols-rounded">rotate_right</span> Rotasi
+        </button>
+        <button class="clay-btn" id="stim-dots" data-stimulus="expanding_dots">
+          <span class="material-symbols-rounded">blur_on</span> Dots
+        </button>
+        <button class="clay-btn" id="stim-checker" data-stimulus="checkerboard">
+          <span class="material-symbols-rounded">grid_on</span> Papan Catur
+        </button>
+        <button class="clay-btn clay-btn--danger" id="stim-stop" style="display:none;">
+          <span class="material-symbols-rounded">stop</span> Henti Stimulus
+        </button>
+      </div>
+    </section>
+
     <!-- ─── Controls ─── -->
-    <section class="controls">
+    <section class="flex flex-wrap gap-2 justify-center py-2">
       <button class="clay-btn clay-btn--primary" id="btn-start">
         <span class="material-symbols-rounded">play_arrow</span>
         Mulai Skrining
@@ -220,7 +343,7 @@
     </section>
 
     <!-- ─── Protocol Steps ─── -->
-    <div class="protocol-steps" id="protocol-steps">
+    <div class="flex flex-wrap gap-1 justify-center my-2" id="protocol-steps">
       <span class="step-chip" data-step="0">① Persiapan</span>
       <span class="step-chip" data-step="1">② Dix-Hallpike Kanan</span>
       <span class="step-chip" data-step="2">③ Duduk Tegak</span>
@@ -231,53 +354,60 @@
 
     <!-- ─── Diagnosis Banner ─── -->
     <div class="diagnosis-banner testing" id="diagnosis-banner">
-      <span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:4px;">hourglass_top</span> Tekan "Mulai Skrining" untuk memulai
+      <span class="material-symbols-rounded text-base align-middle mr-1">hourglass_top</span> Tekan "Mulai Skrining" untuk memulai
     </div>
 
     <!-- ═══════════ RESULTS PANEL ═══════════ -->
-    <section class="clay-card results-panel hidden" id="results-panel">
-      <div class="clay-card__title">
-        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">assignment</span></span> Hasil Skrining Real-time
+    <section class="bg-white border border-gray-200 rounded-xl shadow-sm p-5 results-panel hidden" id="results-panel">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-100">
+        <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+          <span class="material-symbols-rounded text-sm">assignment</span>
+        </span>
+        Hasil Skrining Real-time
       </div>
 
-      <!-- Real-time metrics -->
-      <div class="results-grid">
-        <div class="result-item">
-          <div class="result-label">Nystagmus</div>
-          <div class="result-value nyst-none" id="rt-nystagmus">Tidak Terdeteksi</div>
+      <!-- Real-time metrics grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 mb-6">
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Nystagmus</div>
+          <div class="result-value nyst-none text-sm" id="rt-nystagmus">Tidak Terdeteksi</div>
         </div>
-        <div class="result-item">
-          <div class="result-label">SPV Saat Ini</div>
-          <div class="result-value" id="rt-spv">0.00 °/s</div>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">BPPV Risk</div>
+          <div class="risk-normal text-sm font-extrabold" id="rt-risk">0%</div>
         </div>
-        <div class="result-item">
-          <div class="result-label">Frekuensi</div>
-          <div class="result-value" id="rt-freq">0.0 Hz</div>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">SPV</div>
+          <div class="font-mono text-sm font-extrabold" id="rt-spv">0.00 °/s</div>
         </div>
-        <div class="result-item">
-          <div class="result-label">Arah</div>
-          <div class="result-value" id="rt-direction">-</div>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Frekuensi</div>
+          <div class="font-mono text-sm font-extrabold" id="rt-freq">0.0 Hz</div>
         </div>
-        <div class="result-item">
-          <div class="result-label">Keparahan</div>
-          <div class="result-value severity-none" id="rt-severity">none</div>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Arah</div>
+          <div class="font-mono text-sm font-extrabold" id="rt-direction">-</div>
         </div>
-        <div class="result-item">
-          <div class="result-label">Beat Count</div>
-          <div class="result-value" id="rt-beats">0</div>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Keparahan</div>
+          <div class="severity-none text-sm font-extrabold" id="rt-severity">none</div>
+        </div>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-3 text-center">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Beat Count</div>
+          <div class="font-mono text-sm font-extrabold" id="rt-beats">0</div>
         </div>
       </div>
 
       <!-- Protocol results -->
-      <div class="results-protocol">
-        <div class="results-side">
-          <h4><span class="scope-dot" style="background:#74b9ff;"></span> Dix-Hallpike Kanan</h4>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+          <h4 class="text-sm font-bold mb-2 text-primary-600"><span class="scope-dot" style="background:#74b9ff;"></span> Dix-Hallpike Kanan</h4>
           <div class="result-row"><span>SPV:</span><span id="res-right-spv">0.00</span> °/s</div>
           <div class="result-row"><span>Frekuensi:</span><span id="res-right-freq">0.0</span> Hz</div>
           <div class="result-row"><span>Beat:</span><span id="res-right-beats">0</span></div>
         </div>
-        <div class="results-side">
-          <h4><span class="scope-dot" style="background:#e17055;"></span> Dix-Hallpike Kiri</h4>
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+          <h4 class="text-sm font-bold mb-2 text-primary-600"><span class="scope-dot" style="background:#e17055;"></span> Dix-Hallpike Kiri</h4>
           <div class="result-row"><span>SPV:</span><span id="res-left-spv">0.00</span> °/s</div>
           <div class="result-row"><span>Frekuensi:</span><span id="res-left-freq">0.0</span> Hz</div>
           <div class="result-row"><span>Beat:</span><span id="res-left-beats">0</span></div>
@@ -285,11 +415,15 @@
       </div>
 
       <!-- Final diagnosis -->
-      <div class="result-diagnosis diag-testing" id="res-diagnosis">Sedang berjalan…</div>
+      <div class="result-diagnosis diag-testing text-center text-lg font-extrabold p-4 rounded-lg border" id="res-diagnosis">Sedang berjalan…</div>
     </section>
 
     <!-- ─── Metrics ─── -->
-    <section class="report-area">
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="metric-card">
+        <div class="metric-val" id="val-risk">0%</div>
+        <div class="metric-label">BPPV Risk Score</div>
+      </div>
       <div class="metric-card">
         <div class="metric-val" id="val-spv">0.00</div>
         <div class="metric-label">Slow-Phase Velocity (°/s)</div>
@@ -305,39 +439,41 @@
     </section>
 
     <!-- ─── System Stats ─── -->
-    <section class="clay-card clay-card--inset">
-      <div class="clay-card__title">
-        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">settings</span></span> Status Sistem
+    <section class="bg-gray-100 border border-gray-200 rounded-xl p-5">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary-600 pb-3 mb-4 border-b border-gray-200">
+        <span class="w-7 h-7 rounded-md bg-primary-50 flex items-center justify-center">
+          <span class="material-symbols-rounded text-sm">settings</span>
+        </span>
+        Status Sistem
       </div>
-      <div class="scope-row" style="grid-template-columns: repeat(5,1fr);">
-        <div class="metric-card" style="padding:var(--sp-sm);">
-          <div class="metric-val" style="font-size:1.1rem;" id="val-oto">0.000</div>
-          <div class="metric-label">Otolith X</div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+        <div class="bg-white rounded-lg p-3 text-center border border-gray-200">
+          <div class="font-mono text-sm font-bold" id="val-oto">0.000</div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Otolith X</div>
         </div>
-        <div class="metric-card" style="padding:var(--sp-sm);">
-          <div class="metric-val" style="font-size:1.1rem;" id="val-time">0.0</div>
-          <div class="metric-label">Sim Time (s)</div>
+        <div class="bg-white rounded-lg p-3 text-center border border-gray-200">
+          <div class="font-mono text-sm font-bold" id="val-time">0.0</div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Sim Time (s)</div>
         </div>
-        <div class="metric-card" style="padding:var(--sp-sm);">
-          <div class="metric-val" style="font-size:1.1rem;" id="val-fps-sys">0</div>
-          <div class="metric-label">Render FPS</div>
+        <div class="bg-white rounded-lg p-3 text-center border border-gray-200">
+          <div class="font-mono text-sm font-bold" id="val-fps-sys">0</div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Render FPS</div>
         </div>
-        <div class="metric-card" style="padding:var(--sp-sm);">
-          <div class="metric-val" style="font-size:1.1rem;">JS Engine</div>
-          <div class="metric-label">Physics</div>
+        <div class="bg-white rounded-lg p-3 text-center border border-gray-200">
+          <div class="text-sm font-bold">Cannon.js</div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Physics</div>
         </div>
-        <div class="metric-card" style="padding:var(--sp-sm);">
-          <div class="metric-val" style="font-size:1.1rem;" id="val-mode">Memuat…</div>
-          <div class="metric-label">Mode</div>
+        <div class="bg-white rounded-lg p-3 text-center border border-gray-200">
+          <div class="text-sm font-bold" id="val-mode">Memuat…</div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Mode</div>
         </div>
       </div>
     </section>
 
-    <!-- ─── Pulse Line ─── -->
-    <div class="pulse-line"></div>
-
-    <footer class="footer">
-      <p>NeuroScreen — Vestibular BPPV Screening · Real-time Detection · <a href="#">KMIPN 2026</a></p>
+    <!-- ─── Footer ─── -->
+    <footer class="text-center py-6 text-xs text-slate-400 bg-gray-50 border border-gray-200 rounded-xl mt-2">
+      <p>NeuroScreen — Vestibular BPPV Screening · MediaPipe + Cannon.js + Chart.js · <a href="#" class="text-primary-600 no-underline font-semibold hover:underline">KMIPN 2026</a></p>
+      <p class="mt-1 text-slate-300">Implementasi Lingkungan Virtual Berbasis Physics Engine pada WebAssembly untuk Skrining Vertigo</p>
     </footer>
 
   </div>
@@ -345,25 +481,18 @@
   <!-- Toast container -->
   <div class="toast-container" id="toast-container"></div>
 
-  <!-- Three.js -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- App (ES Module) -->
+  <script type="module" src="assets/js/app.js?v=100"></script>
 
-  <!-- App -->
-  <script type="module" src="assets/js/app.js?v=95"></script>
+  <!-- Nav tutorial link -->
   <script>
-    // Wire up nav tutorial link
     document.getElementById('nav-tutorial')?.addEventListener('click', function(e) {
       e.preventDefault();
       var overlay = document.getElementById('tutorial-overlay');
       if (overlay) {
         overlay.classList.remove('hidden');
-        // Reset to step 0
-        document.querySelectorAll('.tutorial-step').forEach(function(s, i) {
-          s.classList.toggle('hidden', i !== 0);
-        });
-        document.querySelectorAll('.tutorial-dots .dot').forEach(function(d, i) {
-          d.classList.toggle('active', i === 0);
-        });
+        document.querySelectorAll('.tutorial-step').forEach(function(s, i) { s.classList.toggle('hidden', i !== 0); });
+        document.querySelectorAll('.tutorial-dots .dot').forEach(function(d, i) { d.classList.toggle('active', i === 0); });
       }
     });
   </script>
