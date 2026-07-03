@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BPPV Screening — Skrining Vertigo Real-time</title>
+  <link rel="stylesheet" href="assets/css/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230f766e'/><text x='50' y='68' text-anchor='middle' font-size='55' fill='white'>+</text></svg>" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Serif+Display&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+</head>
+<body>
+
+  <!-- ═══════════ TOP NAVIGATION ═══════════ -->
+  <nav class="top-nav">
+    <div class="top-nav__inner">
+      <a href="#" class="top-nav__brand">
+        <div class="top-nav__logo">
+          <span class="material-symbols-rounded" style="font-size:20px;color:#fff;">local_hospital</span>
+        </div>
+        <div class="top-nav__name">Neuro<span>Screen</span></div>
+      </a>
+      <div class="top-nav__links">
+        <a href="#" class="active">Beranda</a>
+        <a href="#protocol-steps">Protokol</a>
+        <a href="#results-panel">Hasil</a>
+        <a href="#" id="nav-tutorial">Panduan</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ═══════════ TUTORIAL OVERLAY ═══════════ -->
+  <div class="tutorial-overlay" id="tutorial-overlay">
+    <div class="tutorial-card">
+      <div class="tutorial-step" id="tutorial-step-0">
+        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">local_hospital</span></div>
+        <h2>Selamat Datang</h2>
+        <p>Aplikasi ini menggunakan <strong>deteksi real-time</strong> dari webcam untuk menganalisis gerakan mata dan mendeteksi <strong>nystagmus</strong> sebagai skrining <strong>BPPV (Benign Paroxysmal Positional Vertigo)</strong>.</p>
+      </div>
+      <div class="tutorial-step hidden" id="tutorial-step-1">
+        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">videocam</span></div>
+        <h2>Deteksi Real-time</h2>
+        <p>Sistem mendeteksi <strong>wajah dan mata</strong> dari webcam, lalu menghitung <strong>kecepatan gerakan mata</strong> menggunakan optical flow. Semua data berasal dari kamera secara langsung.</p>
+      </div>
+      <div class="tutorial-step hidden" id="tutorial-step-2">
+        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">stethoscope</span></div>
+        <h2>Protokol Dix-Hallpike</h2>
+        <p>Protokol standar skrining BPPV:<br/>
+        ① Persiapan → ② Miring Kanan → ③ Duduk → ④ Miring Kiri → ⑤ Hasil<br/><br/>
+        <strong>Panduan suara</strong> akan memandu Anda di setiap langkah.</p>
+      </div>
+      <div class="tutorial-step hidden" id="tutorial-step-3">
+        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">volume_up</span></div>
+        <h2>Panduan Suara</h2>
+        <p>Aplikasi ini dilengkapi <strong>panduan suara dalam Bahasa Indonesia</strong> yang akan memberitahu Anda kapan harus memiringkan kepala dan memberikan hasil skrining.</p>
+      </div>
+      <div class="tutorial-step hidden" id="tutorial-step-4">
+        <div class="tutorial-icon"><span class="material-symbols-rounded" style="font-size:1.6rem;color:var(--c-primary);">check_circle</span></div>
+        <h2>Siap Digunakan</h2>
+        <p>Klik <strong>"Mulai Skrining"</strong> untuk menjalankan protokol otomatis. Pastikan kamera menghadap wajah Anda dengan pencahayaan yang cukup.</p>
+      </div>
+      <div class="tutorial-nav">
+        <button class="clay-btn" id="tut-prev" disabled><span class="material-symbols-rounded">arrow_back</span> Sebelumnya</button>
+        <div class="tutorial-dots" id="tut-dots">
+          <span class="dot active"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        </div>
+        <button class="clay-btn clay-btn--primary" id="tut-next">Selanjutnya <span class="material-symbols-rounded">arrow_forward</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ MAIN APP ═══════════ -->
+  <div class="app-container" id="app-container">
+
+    <!-- ─── Hero ─── -->
+    <header class="hero">
+      <span class="hero-badge">Deteksi Nystagmus Real-time</span>
+      <h1>Skrining Vertigo <em>BPPV</em><br/>via Analisis Gerakan Mata</h1>
+      <p>Platform skrining BPPV berbasis deteksi real-time webcam dengan protokol Dix-Hallpike dan panduan suara Bahasa Indonesia.</p>
+      <div class="hero__actions">
+        <button class="clay-btn clay-btn--primary" id="btn-tutorial"><span class="material-symbols-rounded">play_circle</span> Mulai Panduan</button>
+        <button class="clay-btn" id="btn-voice"><span class="material-symbols-rounded">volume_up</span> Suara</button>
+      </div>
+    </header>
+
+    <!-- ─── Pulse Line Decoration ─── -->
+    <div class="pulse-line"></div>
+
+    <!-- ─── Info Strip ─── -->
+    <div class="info-strip">
+      <div class="info-card">
+        <div class="info-card__icon"><span class="material-symbols-rounded" style="font-size:1.3rem;color:var(--c-primary);">stethoscope</span></div>
+        <div class="info-card__text">
+          <h4>Protokol Standar</h4>
+          <p>Menggunakan Dix-Hallpike, protokol skrining BPPV yang diakui secara medis.</p>
+        </div>
+      </div>
+      <div class="info-card">
+        <div class="info-card__icon"><span class="material-symbols-rounded" style="font-size:1.3rem;color:var(--c-primary);">videocam</span></div>
+        <div class="info-card__text">
+          <h4>Deteksi Webcam</h4>
+          <p>Analisis gerakan mata secara real-time tanpa perangkat tambahan.</p>
+        </div>
+      </div>
+      <div class="info-card">
+        <div class="info-card__icon"><span class="material-symbols-rounded" style="font-size:1.3rem;color:var(--c-primary);">monitoring</span></div>
+        <div class="info-card__text">
+          <h4>Hasil Langsung</h4>
+          <p>SPV, frekuensi, dan arah nystagmus ditampilkan secara instan.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─── Main Grid ─── -->
+    <section class="main-grid">
+
+      <!-- Webcam Card -->
+      <div class="clay-card">
+        <div class="clay-card__title">
+          <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">visibility</span></span> Deteksi Mata — Webcam Real-time
+        </div>
+        <div class="webcam-wrapper" id="webcam-wrapper">
+          <video id="webcam-video" autoplay muted playsinline></video>
+          <canvas id="webcam-overlay-canvas" class="webcam-overlay"></canvas>
+          <div class="webcam-status">
+            <span class="status-pill" id="cam-status"><span class="status-dot"></span> Memuat…</span>
+            <span class="status-pill" id="fps-pill">FPS: --</span>
+            <span class="status-pill" id="beat-pill">Beat: 0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D Scene Card -->
+      <div class="clay-card">
+        <div class="clay-card__title">
+          <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">hearing</span></span> Model Vestibular 3D
+          <span style="margin-left:auto;font-size:.7rem;color:var(--c-text-mute);font-weight:400;">Klik & drag untuk orientasi</span>
+        </div>
+        <div class="scene-container" id="scene-container"></div>
+      </div>
+
+    </section>
+
+    <!-- ─── Head Orientation Control ─── -->
+    <section class="clay-card">
+      <div class="clay-card__title">
+        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">tune</span></span> Orientasi Kepala (Simulasi Fisika)
+      </div>
+      <div class="slider-row">
+        <div class="slider-group">
+          <label>Roll / Miring Kanan-Kiri</label>
+          <input type="range" id="slider-roll" min="-3" max="3" step="0.05" value="0" />
+          <span class="slider-val" id="val-roll">0.00</span>
+        </div>
+        <div class="slider-group">
+          <label>Pitch / Dongak-Tunduk</label>
+          <input type="range" id="slider-pitch" min="-3" max="3" step="0.05" value="0" />
+          <span class="slider-val" id="val-pitch">0.00</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Oscilloscopes ─── -->
+    <section class="clay-card">
+      <div class="clay-card__title">
+        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">ecg</span></span> Sinyal Vestibular Real-time
+      </div>
+      <div class="scope-row">
+        <div class="scope-card">
+          <div class="scope-card__label">
+            <span><span class="scope-dot" style="background:#74b9ff;"></span> Kanalis Lateral</span>
+            <span class="scope-val" id="val-lateral">0.00</span>
+          </div>
+          <canvas id="scope-lateral" width="400" height="120"></canvas>
+        </div>
+        <div class="scope-card">
+          <div class="scope-card__label">
+            <span><span class="scope-dot" style="background:#fd79a8;"></span> Kanalis Anterior</span>
+            <span class="scope-val" id="val-anterior">0.00</span>
+          </div>
+          <canvas id="scope-anterior" width="400" height="120"></canvas>
+        </div>
+        <div class="scope-card">
+          <div class="scope-card__label">
+            <span><span class="scope-dot" style="background:#55efc4;"></span> Kanalis Posterior</span>
+            <span class="scope-val" id="val-posterior">0.00</span>
+          </div>
+          <canvas id="scope-posterior" width="400" height="120"></canvas>
+        </div>
+      </div>
+      <div style="margin-top:var(--sp-md);">
+        <div class="scope-card">
+          <div class="scope-card__label">
+            <span><span class="scope-dot" style="background:#fdcb6e;"></span> Slow-Phase Velocity (SPV) — Nystagmus</span>
+            <span class="scope-val" id="val-spv-scope">0.00</span>
+          </div>
+          <canvas id="scope-spv" width="400" height="120"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Controls ─── -->
+    <section class="controls">
+      <button class="clay-btn clay-btn--primary" id="btn-start">
+        <span class="material-symbols-rounded">play_arrow</span>
+        Mulai Skrining
+      </button>
+      <button class="clay-btn" id="btn-manual">
+        <span class="material-symbols-rounded">tune</span>
+        Mode Manual
+      </button>
+      <button class="clay-btn clay-btn--danger" id="btn-reset">
+        <span class="material-symbols-rounded">refresh</span>
+        Reset
+      </button>
+      <button class="clay-btn clay-btn--success" id="btn-export" disabled>
+        <span class="material-symbols-rounded">download</span>
+        Export Laporan
+      </button>
+    </section>
+
+    <!-- ─── Protocol Steps ─── -->
+    <div class="protocol-steps" id="protocol-steps">
+      <span class="step-chip" data-step="0">① Persiapan</span>
+      <span class="step-chip" data-step="1">② Dix-Hallpike Kanan</span>
+      <span class="step-chip" data-step="2">③ Duduk Tegak</span>
+      <span class="step-chip" data-step="3">④ Dix-Hallpike Kiri</span>
+      <span class="step-chip" data-step="4">⑤ Hasil</span>
+    </div>
+    <div class="progress-bar"><div class="progress-bar__fill" id="progress-fill"></div></div>
+
+    <!-- ─── Diagnosis Banner ─── -->
+    <div class="diagnosis-banner testing" id="diagnosis-banner">
+      <span class="material-symbols-rounded" style="font-size:18px;vertical-align:middle;margin-right:4px;">hourglass_top</span> Tekan "Mulai Skrining" untuk memulai
+    </div>
+
+    <!-- ═══════════ RESULTS PANEL ═══════════ -->
+    <section class="clay-card results-panel hidden" id="results-panel">
+      <div class="clay-card__title">
+        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">assignment</span></span> Hasil Skrining Real-time
+      </div>
+
+      <!-- Real-time metrics -->
+      <div class="results-grid">
+        <div class="result-item">
+          <div class="result-label">Nystagmus</div>
+          <div class="result-value nyst-none" id="rt-nystagmus">Tidak Terdeteksi</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">SPV Saat Ini</div>
+          <div class="result-value" id="rt-spv">0.00 °/s</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">Frekuensi</div>
+          <div class="result-value" id="rt-freq">0.0 Hz</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">Arah</div>
+          <div class="result-value" id="rt-direction">-</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">Keparahan</div>
+          <div class="result-value severity-none" id="rt-severity">none</div>
+        </div>
+        <div class="result-item">
+          <div class="result-label">Beat Count</div>
+          <div class="result-value" id="rt-beats">0</div>
+        </div>
+      </div>
+
+      <!-- Protocol results -->
+      <div class="results-protocol">
+        <div class="results-side">
+          <h4><span class="scope-dot" style="background:#74b9ff;"></span> Dix-Hallpike Kanan</h4>
+          <div class="result-row"><span>SPV:</span><span id="res-right-spv">0.00</span> °/s</div>
+          <div class="result-row"><span>Frekuensi:</span><span id="res-right-freq">0.0</span> Hz</div>
+          <div class="result-row"><span>Beat:</span><span id="res-right-beats">0</span></div>
+        </div>
+        <div class="results-side">
+          <h4><span class="scope-dot" style="background:#e17055;"></span> Dix-Hallpike Kiri</h4>
+          <div class="result-row"><span>SPV:</span><span id="res-left-spv">0.00</span> °/s</div>
+          <div class="result-row"><span>Frekuensi:</span><span id="res-left-freq">0.0</span> Hz</div>
+          <div class="result-row"><span>Beat:</span><span id="res-left-beats">0</span></div>
+        </div>
+      </div>
+
+      <!-- Final diagnosis -->
+      <div class="result-diagnosis diag-testing" id="res-diagnosis">Sedang berjalan…</div>
+    </section>
+
+    <!-- ─── Metrics ─── -->
+    <section class="report-area">
+      <div class="metric-card">
+        <div class="metric-val" id="val-spv">0.00</div>
+        <div class="metric-label">Slow-Phase Velocity (°/s)</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val" id="val-freq">0.0</div>
+        <div class="metric-label">Frekuensi Nystagmus (Hz)</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val" id="val-conf">0%</div>
+        <div class="metric-label">Confidence Deteksi</div>
+      </div>
+    </section>
+
+    <!-- ─── System Stats ─── -->
+    <section class="clay-card clay-card--inset">
+      <div class="clay-card__title">
+        <span class="icon"><span class="material-symbols-rounded" style="font-size:14px;color:var(--c-primary);">settings</span></span> Status Sistem
+      </div>
+      <div class="scope-row" style="grid-template-columns: repeat(5,1fr);">
+        <div class="metric-card" style="padding:var(--sp-sm);">
+          <div class="metric-val" style="font-size:1.1rem;" id="val-oto">0.000</div>
+          <div class="metric-label">Otolith X</div>
+        </div>
+        <div class="metric-card" style="padding:var(--sp-sm);">
+          <div class="metric-val" style="font-size:1.1rem;" id="val-time">0.0</div>
+          <div class="metric-label">Sim Time (s)</div>
+        </div>
+        <div class="metric-card" style="padding:var(--sp-sm);">
+          <div class="metric-val" style="font-size:1.1rem;" id="val-fps-sys">0</div>
+          <div class="metric-label">Render FPS</div>
+        </div>
+        <div class="metric-card" style="padding:var(--sp-sm);">
+          <div class="metric-val" style="font-size:1.1rem;">JS Engine</div>
+          <div class="metric-label">Physics</div>
+        </div>
+        <div class="metric-card" style="padding:var(--sp-sm);">
+          <div class="metric-val" style="font-size:1.1rem;" id="val-mode">Memuat…</div>
+          <div class="metric-label">Mode</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── Pulse Line ─── -->
+    <div class="pulse-line"></div>
+
+    <footer class="footer">
+      <p>NeuroScreen — Vestibular BPPV Screening · Real-time Detection · <a href="#">KMIPN 2026</a></p>
+    </footer>
+
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Three.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- App -->
+  <script type="module" src="assets/js/app.js?v=95"></script>
+  <script>
+    // Wire up nav tutorial link
+    document.getElementById('nav-tutorial')?.addEventListener('click', function(e) {
+      e.preventDefault();
+      var overlay = document.getElementById('tutorial-overlay');
+      if (overlay) {
+        overlay.classList.remove('hidden');
+        // Reset to step 0
+        document.querySelectorAll('.tutorial-step').forEach(function(s, i) {
+          s.classList.toggle('hidden', i !== 0);
+        });
+        document.querySelectorAll('.tutorial-dots .dot').forEach(function(d, i) {
+          d.classList.toggle('active', i === 0);
+        });
+      }
+    });
+  </script>
+</body>
+</html>
